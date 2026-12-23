@@ -12,16 +12,22 @@ import (
 const addr = "localhost:8080"
 
 func main() {
-	clientID := os.Getenv("GITHUB_CLIENT_ID")
-	if clientID == "" {
-		log.Fatal("GITHUB_CLIENT_ID is not set")
-	}
+	cfg := newConfig(requireEnv("GITHUB_CLIENT_ID"), requireEnv("GITHUB_CLIENT_SECRET"))
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           newHandler(clientID),
+		Handler:           newHandler(cfg),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("listening on http://%s", addr)
 	log.Fatal(srv.ListenAndServe())
+}
+
+// requireEnv returns an environment variable, or stops the app if it is not set.
+func requireEnv(name string) string {
+	value := os.Getenv(name)
+	if value == "" {
+		log.Fatalf("%s is not set", name)
+	}
+	return value
 }

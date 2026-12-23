@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"net/http"
+	"time"
 )
 
 const homePage = `<!DOCTYPE html>
@@ -19,11 +20,33 @@ const homePage = `<!DOCTYPE html>
 </html>
 `
 
-func newHandler(clientID string) http.Handler {
+// config holds what the app needs to talk to GitHub. Tests point the URLs at a
+// fake server.
+type config struct {
+	clientID     string
+	clientSecret string
+	tokenURL     string
+	userURL      string
+	client       *http.Client
+}
+
+// newConfig returns the settings for the real GitHub.
+func newConfig(clientID, clientSecret string) config {
+	return config{
+		clientID:     clientID,
+		clientSecret: clientSecret,
+		tokenURL:     "https://github.com/login/oauth/access_token",
+		userURL:      "https://api.github.com/user",
+		client:       &http.Client{Timeout: 10 * time.Second},
+	}
+}
+
+func newHandler(cfg config) http.Handler {
 	mux := http.NewServeMux()
 	// {$} matches only "/" itself. A plain "/" would match every unknown path.
 	mux.HandleFunc("GET /{$}", handleHome)
-	mux.HandleFunc("GET /login", handleLogin(clientID))
+	mux.HandleFunc("GET /login", handleLogin(cfg))
+	mux.HandleFunc("GET /callback", handleCallback(cfg))
 	return mux
 }
 

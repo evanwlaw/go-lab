@@ -15,11 +15,12 @@ const (
 
 	stateCookie    = "oauth_state"
 	verifierCookie = "oauth_verifier"
+	cookiePath     = "/callback" // the only page that needs them
 )
 
 // handleLogin starts a sign-in: it remembers two random values in cookies,
 // then sends the browser to GitHub.
-func handleLogin(clientID string) http.HandlerFunc {
+func handleLogin(cfg config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		state := rand.Text()
 		// PKCE requires at least 43 characters. rand.Text returns 26.
@@ -29,7 +30,7 @@ func handleLogin(clientID string) http.HandlerFunc {
 		setLoginCookie(w, verifierCookie, verifier)
 
 		query := url.Values{
-			"client_id":             {clientID},
+			"client_id":             {cfg.clientID},
 			"redirect_uri":          {callbackURL},
 			"state":                 {state},
 			"code_challenge":        {challenge(verifier)},
@@ -49,9 +50,9 @@ func setLoginCookie(w http.ResponseWriter, name, value string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     name,
 		Value:    value,
-		Path:     "/callback", // the only page that needs it
-		MaxAge:   10 * 60,     // 10 minutes, in seconds
-		HttpOnly: true,        // page JavaScript can't read it
+		Path:     cookiePath,
+		MaxAge:   10 * 60, // 10 minutes, in seconds
+		HttpOnly: true,    // page JavaScript can't read it
 		// Strict could drop the cookies when GitHub redirects back to us.
 		SameSite: http.SameSiteLaxMode,
 		// Secure is left out because the app runs on http://localhost only.

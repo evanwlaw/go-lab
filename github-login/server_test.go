@@ -5,14 +5,28 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
-const testClientID = "test-client-id"
+const (
+	testClientID     = "test-client-id"
+	testClientSecret = "test-client-secret"
+)
+
+// testConfig has made-up credentials and no GitHub URLs, so a test can't reach
+// the real GitHub by accident.
+func testConfig() config {
+	return config{
+		clientID:     testClientID,
+		clientSecret: testClientSecret,
+		client:       &http.Client{Timeout: 5 * time.Second},
+	}
+}
 
 func get(t *testing.T, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	newHandler(testClientID).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	newHandler(testConfig()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 	return rec
 }
 
