@@ -42,7 +42,7 @@ To run the tests, use `go test ./...` in the same folder. They use a fake GitHub
 
 ## Who does what
 
-Claude Code builds. A separate [security reviewer agent](.claude/agents/security-reviewer.md) checks its work and can only read files, not change them. Codex is also set up for a second opinion. I approve plans and make the final call.
+Claude Code builds. A separate agent, [`security-reviewer`](.claude/agents/security-reviewer.md), checks its work and can only read files, not change them. Codex is also set up for a second opinion. I approve plans and make the final call.
 
 ## Guardrails
 
@@ -62,4 +62,19 @@ The file rules cover specific names. Claude Code’s Read and Edit rules alone d
 
 ## What the agents got wrong
 
-I keep an [AI log](ai-log.md) of mistakes, how I caught them and what fixed them.
+I keep an [AI log](ai-log.md) of mistakes, how they were caught and what fixed them. Here is one example.
+
+### A test that couldn't fail
+
+When you sign in, the app asks GitHub who you are and waits for an answer. If no answer comes within 10 seconds, it stops waiting and shows an error, so you aren't stuck on a loading page. That cutoff is called a timeout.
+
+The AI wrote a test that should fail if the timeout ever stops working. To check the test, the AI removed the timeout from a copy of the app's code and ran the test again. It still passed, so it was useless.
+
+| | App has a timeout | App has no timeout |
+| --- | --- | --- |
+| Old test | Passes | Passes (wrong) |
+| Fixed test | Passes | Fails (correct) |
+
+The tests use a small test server in place of GitHub. In this test, the server waited, then sent back nothing. So even with no timeout in the app, sign-in still failed, and the test counted that as a pass.
+
+A separate AI agent, `security-reviewer`, first spotted this by reading the test. After [the fix](https://github.com/evanwlaw/go-lab/commit/42a717c1e2e19f12591370a837f0d8664e197aff), the server waits, then sends a valid answer. If the app has no timeout, sign-in now works when it shouldn't, and the test fails.

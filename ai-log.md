@@ -7,6 +7,6 @@ This project is a small website with a "Sign in with GitHub" button. It is writt
 - **What I asked for:** A timeout (a limit on how long the app waits for GitHub), with tests.
 - **What the AI got wrong:** The timeout worked, but its test passed without it. The fake GitHub server's empty reply also failed sign-in.
 - **Why it mattered:** Someone could remove the timeout unnoticed, leaving users stuck.
-- **How it was caught:** A separate AI reviewer read the tests.
+- **How it was caught:** A separate AI reviewer, `security-reviewer`, read the tests.
 - **The fix:** The fake now sends a valid reply, so without a timeout, the test fails.
 - **What I do differently now:** A separate AI now reviews every step, including the tests, before I see it.
