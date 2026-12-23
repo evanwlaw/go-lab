@@ -199,11 +199,15 @@ func TestCallbackHandlesGitHubFailures(t *testing.T) {
 			w.Write([]byte(body))
 		}
 	}
-	// tooSlow waits until the app gives up. The 5 seconds is a safety net.
-	tooSlow := func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-r.Context().Done():
-		case <-time.After(5 * time.Second):
+	// tooSlow waits for the app to give up. If the app has no timeout, it gets a
+	// valid reply after 2 seconds, so sign-in succeeds and the test fails.
+	tooSlow := func(validReply string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(2 * time.Second):
+				w.Write([]byte(validReply))
+			}
 		}
 	}
 
@@ -216,11 +220,11 @@ func TestCallbackHandlesGitHubFailures(t *testing.T) {
 		"token: empty":                {token: reply(200, `{"access_token":""}`), wantCalls: 1},
 		"token: not JSON":             {token: reply(200, "access_token="+testToken), wantCalls: 1},
 		"token: server error":         {token: reply(500, `{"access_token":"`+testToken+`"}`), wantCalls: 1},
-		"token: too slow":             {token: tooSlow, wantCalls: 1},
+		"token: too slow":             {token: tooSlow(`{"access_token":"` + testToken + `"}`), wantCalls: 1},
 		"user: server error":          {user: reply(500, `{"login":"octocat"}`), wantCalls: 2},
 		"user: empty username":        {user: reply(200, `{"login":""}`), wantCalls: 2},
 		"user: not JSON":              {user: reply(200, "oops "+testToken), wantCalls: 2},
-		"user: too slow":              {user: tooSlow, wantCalls: 2},
+		"user: too slow":              {user: tooSlow(`{"login":"octocat"}`), wantCalls: 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			location, cookies := startLogin(t)
@@ -232,7 +236,7 @@ func TestCallbackHandlesGitHubFailures(t *testing.T) {
 			}
 			cfg := fake.start(t)
 			if strings.HasSuffix(name, "too slow") {
-				cfg.client = &http.Client{Timeout: 100 * time.Millisecond}
+				cfg.client.Timeout = 100 * time.Millisecond
 			}
 
 			query := url.Values{"code": {testCode}, "state": {location.Query().Get("state")}}
@@ -241,6 +245,48 @@ func TestCallbackHandlesGitHubFailures(t *testing.T) {
 			wantFailure(t, rec, http.StatusBadGateway)
 			if n := fake.calls.Load(); n != tc.wantCalls {
 				t.Errorf("GitHub was called %d times, want %d", n, tc.wantCalls)
+			}
+		})
+	}
+}
+
+func TestCallbackDoesNotFollowRedirects(t *testing.T) {
+	for name, tc := range map[string]struct {
+		endpoint string
+		status   int
+	}{
+		// Go re-sends the request body, with the client secret, for 307 and 308.
+		"token: 307": {"token", http.StatusTemporaryRedirect},
+		"token: 308": {"token", http.StatusPermanentRedirect},
+		"user: 302":  {"user", http.StatusFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The other server gives valid replies, so following the redirect
+			// would make sign-in succeed.
+			var otherCalls atomic.Int32
+			other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				otherCalls.Add(1)
+				w.Write([]byte(`{"access_token":"` + testToken + `","login":"octocat"}`))
+			}))
+			t.Cleanup(other.Close)
+			redirect := func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, other.URL, tc.status)
+			}
+
+			location, cookies := startLogin(t)
+			fake := &fakeGitHub{challenge: location.Query().Get("code_challenge"), username: "octocat"}
+			if tc.endpoint == "token" {
+				fake.token = redirect
+			} else {
+				fake.user = redirect
+			}
+
+			query := url.Values{"code": {testCode}, "state": {location.Query().Get("state")}}
+			rec := visitCallback(t, fake.start(t), query, cookies["oauth_state"], cookies["oauth_verifier"])
+
+			wantFailure(t, rec, http.StatusBadGateway)
+			if n := otherCalls.Load(); n != 0 {
+				t.Errorf("the redirect target was called %d times, want 0", n)
 			}
 		})
 	}

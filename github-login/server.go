@@ -37,7 +37,15 @@ func newConfig(clientID, clientSecret string) config {
 		clientSecret: clientSecret,
 		tokenURL:     "https://github.com/login/oauth/access_token",
 		userURL:      "https://api.github.com/user",
-		client:       &http.Client{Timeout: 10 * time.Second},
+		client: &http.Client{
+			Timeout: 10 * time.Second,
+			// Don't follow redirects: some would send the client secret on to
+			// the new address. The redirect is returned as is, and callers
+			// reject it because its status isn't 200.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}
 }
 

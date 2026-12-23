@@ -5,7 +5,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
 const (
@@ -13,14 +12,13 @@ const (
 	testClientSecret = "test-client-secret"
 )
 
-// testConfig has made-up credentials and no GitHub URLs, so a test can't reach
-// the real GitHub by accident.
+// testConfig uses the app's real HTTP client settings with made-up credentials.
+// It has no GitHub URLs, so a test can't reach the real GitHub by accident.
 func testConfig() config {
-	return config{
-		clientID:     testClientID,
-		clientSecret: testClientSecret,
-		client:       &http.Client{Timeout: 5 * time.Second},
-	}
+	cfg := newConfig(testClientID, testClientSecret)
+	cfg.tokenURL = ""
+	cfg.userURL = ""
+	return cfg
 }
 
 func get(t *testing.T, path string) *httptest.ResponseRecorder {
