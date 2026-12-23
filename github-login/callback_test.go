@@ -16,6 +16,12 @@ import (
 const (
 	testCode  = "test-code"
 	testToken = "test-access-token"
+
+	invalidMessage  = "This sign-in expired or is not valid."
+	canceledMessage = "You canceled the sign-in."
+	rejectedMessage = "GitHub did not accept this sign-in."
+	downMessage     = "GitHub is not responding right now."
+	badReplyMessage = "GitHub sent a reply this app could not use."
 )
 
 // fakeGitHub stands in for GitHub's token and user endpoints.
@@ -88,7 +94,8 @@ func (f *fakeGitHub) replyToken(w http.ResponseWriter, r *http.Request) {
 }
 
 // visitCallback requests /callback as the browser would. On every call it also
-// checks that both cookies are cleared and that nothing secret gets out.
+// checks that both cookies are cleared and that nothing secret, and nothing
+// taken from the URL or GitHub's error reply, appears in the page, headers or log.
 func visitCallback(t *testing.T, cfg config, query url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()
 	var logs bytes.Buffer
@@ -97,10 +104,13 @@ func visitCallback(t *testing.T, cfg config, query url.Values, cookies ...*http.
 	defer log.SetOutput(oldOutput)
 
 	req := httptest.NewRequest(http.MethodGet, "/callback?"+query.Encode(), nil)
-	secrets := []string{testToken, testClientSecret, testCode}
+	secrets := []string{testToken, testClientSecret, testCode, "bad_verification_code"}
 	for _, c := range cookies {
 		req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
 		secrets = append(secrets, c.Value)
+	}
+	for _, values := range query {
+		secrets = append(secrets, values...)
 	}
 	rec := httptest.NewRecorder()
 	newHandler(cfg).ServeHTTP(rec, req)
@@ -126,16 +136,31 @@ func visitCallback(t *testing.T, cfg config, query url.Values, cookies ...*http.
 			}
 		}
 	}
+	// An empty log would pass the check above without proving anything.
+	_, reason, _ := strings.Cut(logs.String(), "sign-in failed: ")
+	if rec.Code != http.StatusOK && strings.TrimSpace(reason) == "" {
+		t.Errorf("log = %q, want the reason sign-in failed", logs.String())
+	}
 	return rec
 }
 
-func wantFailure(t *testing.T, rec *httptest.ResponseRecorder, status int) {
+// wantFailure checks for exactly one message, plus a link to start again.
+func wantFailure(t *testing.T, rec *httptest.ResponseRecorder, status int, message string) {
 	t.Helper()
 	if rec.Code != status {
 		t.Errorf("status = %d, want %d", rec.Code, status)
 	}
-	if got := rec.Body.String(); got != "Sign-in failed\n" {
-		t.Errorf("body = %q, want a plain failure message", got)
+	if got, want := rec.Header().Get("Content-Type"), "text/html; charset=utf-8"; got != want {
+		t.Errorf("Content-Type = %q, want %q", got, want)
+	}
+	page := rec.Body.String()
+	if !strings.Contains(page, `<a href="/login">Try again</a>`) {
+		t.Errorf("page has no \"Try again\" link:\n%s", page)
+	}
+	for _, m := range []string{invalidMessage, canceledMessage, rejectedMessage, downMessage, badReplyMessage, "Hi, "} {
+		if got, want := strings.Contains(page, m), m == message; got != want {
+			t.Errorf("page contains %q = %v, want %v", m, got, want)
+		}
 	}
 }
 
@@ -176,7 +201,7 @@ func TestCallbackRejectsBadRequestsBeforeCallingGitHub(t *testing.T) {
 		"state cookie missing":   {url.Values{"code": {testCode}, "state": {"good-state"}}, []*http.Cookie{verifier}},
 		"state missing from URL": {url.Values{"code": {testCode}}, []*http.Cookie{state, verifier}},
 		"both states missing":    {url.Values{"code": {testCode}}, []*http.Cookie{verifier}},
-		"states do not match":    {url.Values{"code": {testCode}, "state": {"other"}}, []*http.Cookie{state, verifier}},
+		"states do not match":    {url.Values{"code": {testCode}, "state": {"wrong-state"}}, []*http.Cookie{state, verifier}},
 		"code missing":           {url.Values{"state": {"good-state"}}, []*http.Cookie{state, verifier}},
 		"verifier missing":       {url.Values{"code": {testCode}, "state": {"good-state"}}, []*http.Cookie{state}},
 	} {
@@ -184,7 +209,44 @@ func TestCallbackRejectsBadRequestsBeforeCallingGitHub(t *testing.T) {
 			fake := &fakeGitHub{username: "octocat"}
 			rec := visitCallback(t, fake.start(t), tc.query, tc.cookies...)
 
-			wantFailure(t, rec, http.StatusBadRequest)
+			wantFailure(t, rec, http.StatusBadRequest, invalidMessage)
+			if n := fake.calls.Load(); n != 0 {
+				t.Errorf("GitHub was called %d times, want 0", n)
+			}
+		})
+	}
+}
+
+func TestCallbackShowsErrorsFromGitHub(t *testing.T) {
+	const description = "text-from-the-url"
+	state := &http.Cookie{Name: "oauth_state", Value: "good-state"}
+	verifier := &http.Cookie{Name: "oauth_verifier", Value: "good-verifier"}
+	both := []*http.Cookie{state, verifier}
+
+	for name, tc := range map[string]struct {
+		errorCode string
+		state     string
+		cookies   []*http.Cookie
+		want      string
+	}{
+		"canceled":                       {"access_denied", "good-state", both, canceledMessage},
+		"another error":                  {"redirect_uri_mismatch", "good-state", both, rejectedMessage},
+		"cancel link with wrong state":   {"access_denied", "wrong-state", both, invalidMessage},
+		"cancel link with no state":      {"access_denied", "", both, invalidMessage},
+		"cancel link with no cookies":    {"access_denied", "good-state", nil, invalidMessage},
+		"cancel link with neither":       {"access_denied", "", nil, invalidMessage},
+		"another error with wrong state": {"redirect_uri_mismatch", "wrong-state", both, invalidMessage},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeGitHub{username: "octocat"}
+			// The code is here to prove that an error stops the sign-in anyway.
+			query := url.Values{"error": {tc.errorCode}, "error_description": {description}, "code": {testCode}}
+			if tc.state != "" {
+				query.Set("state", tc.state)
+			}
+			rec := visitCallback(t, fake.start(t), query, tc.cookies...)
+
+			wantFailure(t, rec, http.StatusBadRequest, tc.want)
 			if n := fake.calls.Load(); n != 0 {
 				t.Errorf("GitHub was called %d times, want 0", n)
 			}
@@ -211,20 +273,42 @@ func TestCallbackHandlesGitHubFailures(t *testing.T) {
 		}
 	}
 
+	// cutOff promises more data than it sends, like a dropped connection.
+	cutOff := func(body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", "1000")
+			w.Write([]byte(body))
+		}
+	}
+
+	badRedirect := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "http://%zz/"+testToken)
+		w.WriteHeader(http.StatusFound)
+	}
+
 	for name, tc := range map[string]struct {
 		token, user http.HandlerFunc
 		wantCalls   int32
+		want        string
 	}{
 		// The token is here so that only the error field can cause the failure.
-		"token: 200 with error field": {token: reply(200, `{"error":"bad_verification_code","access_token":"`+testToken+`"}`), wantCalls: 1},
-		"token: empty":                {token: reply(200, `{"access_token":""}`), wantCalls: 1},
-		"token: not JSON":             {token: reply(200, "access_token="+testToken), wantCalls: 1},
-		"token: server error":         {token: reply(500, `{"access_token":"`+testToken+`"}`), wantCalls: 1},
-		"token: too slow":             {token: tooSlow(`{"access_token":"` + testToken + `"}`), wantCalls: 1},
-		"user: server error":          {user: reply(500, `{"login":"octocat"}`), wantCalls: 2},
-		"user: empty username":        {user: reply(200, `{"login":""}`), wantCalls: 2},
-		"user: not JSON":              {user: reply(200, "oops "+testToken), wantCalls: 2},
-		"user: too slow":              {user: tooSlow(`{"login":"octocat"}`), wantCalls: 2},
+		"token: 200 with error field": {token: reply(200, `{"error":"bad_verification_code","access_token":"`+testToken+`"}`), wantCalls: 1, want: rejectedMessage},
+		"token: empty":                {token: reply(200, `{"access_token":""}`), wantCalls: 1, want: badReplyMessage},
+		"token: not JSON":             {token: reply(200, "access_token="+testToken), wantCalls: 1, want: badReplyMessage},
+		// The token is usable, so only the wrong type of error can cause the failure.
+		"token: wrong JSON type": {token: reply(200, `{"access_token":"`+testToken+`","error":123}`), wantCalls: 1, want: badReplyMessage},
+		// Go's error for this quotes the address, so logging it would leak the token.
+		"token: unreadable redirect": {token: badRedirect, wantCalls: 1, want: downMessage},
+		"token: unexpected status":   {token: reply(404, `{"access_token":"`+testToken+`"}`), wantCalls: 1, want: badReplyMessage},
+		"token: server error":        {token: reply(500, `{"access_token":"`+testToken+`"}`), wantCalls: 1, want: downMessage},
+		"token: cut off":             {token: cutOff(`{"access_token":"` + testToken + `"}`), wantCalls: 1, want: downMessage},
+		"token: too slow":            {token: tooSlow(`{"access_token":"` + testToken + `"}`), wantCalls: 1, want: downMessage},
+		"user: empty username":       {user: reply(200, `{"login":""}`), wantCalls: 2, want: badReplyMessage},
+		"user: not JSON":             {user: reply(200, "oops "+testToken), wantCalls: 2, want: badReplyMessage},
+		"user: unexpected status":    {user: reply(401, `{"login":"octocat"}`), wantCalls: 2, want: badReplyMessage},
+		"user: server error":         {user: reply(503, `{"login":"octocat"}`), wantCalls: 2, want: downMessage},
+		"user: cut off":              {user: cutOff(`{"login":"octocat"}`), wantCalls: 2, want: downMessage},
+		"user: too slow":             {user: tooSlow(`{"login":"octocat"}`), wantCalls: 2, want: downMessage},
 	} {
 		t.Run(name, func(t *testing.T) {
 			location, cookies := startLogin(t)
@@ -242,10 +326,45 @@ func TestCallbackHandlesGitHubFailures(t *testing.T) {
 			query := url.Values{"code": {testCode}, "state": {location.Query().Get("state")}}
 			rec := visitCallback(t, cfg, query, cookies["oauth_state"], cookies["oauth_verifier"])
 
-			wantFailure(t, rec, http.StatusBadGateway)
+			wantFailure(t, rec, http.StatusBadGateway, tc.want)
 			if n := fake.calls.Load(); n != tc.wantCalls {
 				t.Errorf("GitHub was called %d times, want %d", n, tc.wantCalls)
 			}
+		})
+	}
+}
+
+// TestRejectedCode uses the fake's own checks, unlike the canned replies above.
+func TestRejectedCode(t *testing.T) {
+	location, cookies := startLogin(t)
+	fake := &fakeGitHub{challenge: location.Query().Get("code_challenge"), username: "octocat"}
+
+	query := url.Values{"code": {"wrong-code"}, "state": {location.Query().Get("state")}}
+	rec := visitCallback(t, fake.start(t), query, cookies["oauth_state"], cookies["oauth_verifier"])
+
+	wantFailure(t, rec, http.StatusBadGateway, rejectedMessage)
+}
+
+func TestGitHubUnreachable(t *testing.T) {
+	// A closed server refuses every connection.
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+
+	for _, endpoint := range []string{"token", "user"} {
+		t.Run(endpoint, func(t *testing.T) {
+			location, cookies := startLogin(t)
+			fake := &fakeGitHub{challenge: location.Query().Get("code_challenge"), username: "octocat"}
+			cfg := fake.start(t)
+			if endpoint == "token" {
+				cfg.tokenURL = closed.URL
+			} else {
+				cfg.userURL = closed.URL
+			}
+
+			query := url.Values{"code": {testCode}, "state": {location.Query().Get("state")}}
+			rec := visitCallback(t, cfg, query, cookies["oauth_state"], cookies["oauth_verifier"])
+
+			wantFailure(t, rec, http.StatusBadGateway, downMessage)
 		})
 	}
 }
@@ -284,7 +403,7 @@ func TestCallbackDoesNotFollowRedirects(t *testing.T) {
 			query := url.Values{"code": {testCode}, "state": {location.Query().Get("state")}}
 			rec := visitCallback(t, fake.start(t), query, cookies["oauth_state"], cookies["oauth_verifier"])
 
-			wantFailure(t, rec, http.StatusBadGateway)
+			wantFailure(t, rec, http.StatusBadGateway, badReplyMessage)
 			if n := otherCalls.Load(); n != 0 {
 				t.Errorf("the redirect target was called %d times, want 0", n)
 			}
