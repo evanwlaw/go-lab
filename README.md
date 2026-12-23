@@ -77,4 +77,6 @@ The AI wrote a test that should fail if the timeout ever stops working. To check
 
 The tests use a small test server in place of GitHub. In this test, the server waited, then sent back nothing. So even with no timeout in the app, sign-in still failed, and the test counted that as a pass.
 
-A separate AI agent, `security-reviewer`, first spotted this by reading the test. After [the fix](https://github.com/evanwlaw/go-lab/commit/42a717c1e2e19f12591370a837f0d8664e197aff), the server waits, then sends a valid answer. If the app has no timeout, sign-in now works when it shouldn't, and the test fails.
+A separate AI agent, `security-reviewer`, first spotted this by reading the test. After [the fix](https://github.com/evanwlaw/go-lab/commit/42a717c1e2e19f12591370a837f0d8664e197aff), the server waits, then sends a valid answer.
+
+The app has its timeout, so the fixed test passes today. If someone removes the timeout, the test fails and warns me.
