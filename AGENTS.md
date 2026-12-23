@@ -1,0 +1,6 @@
+- Small Go learning projects, one per folder. Standard library only.
+- Plan first. Build one step at a time, then stop for my review.
+- Every step has tests. Run `go vet ./...` and `go test ./...` before saying it's done.
+- Tests use a fake GitHub server, never real credentials.
+- Never read, print, or log secrets or tokens.
+- I run the app myself. Don't start it with real credentials.

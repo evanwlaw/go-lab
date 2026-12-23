@@ -1,0 +1,8 @@
+default_permissions = "go-lab"
+
+[permissions.go-lab]
+extends = ":workspace"
+
+[permissions.go-lab.filesystem.":workspace_roots"]
+"**/.env" = "deny"
+"**/*.env" = "deny"
