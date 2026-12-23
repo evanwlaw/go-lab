@@ -4,3 +4,6 @@
 - Tests use a fake GitHub server, never real credentials.
 - Never read, print, or log secrets or tokens.
 - I run the app myself. Don't start it with real credentials.
+- Add to `ai-log.md` only when I ask. Put new entries first and copy the existing format: a plain-English title with the date, then the same six bullets. Explain technical terms on first use and keep each entry under 120 words.
+
+- Each project has a PLAN.md. Read it first. Build only the next unchecked step, with tests. Tick it off when the tests pass, then stop for my review. Don't change the Intent, Done when or Not building sections unless I ask.
