@@ -1,0 +1,21 @@
+name: github-login
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: github-login
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: github-login/go.mod
+          cache: false # standard library only, so there are no modules to cache
+      - run: go vet ./...
+      - run: go test ./...
