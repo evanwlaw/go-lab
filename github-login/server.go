@@ -19,10 +19,11 @@ const homePage = `<!DOCTYPE html>
 </html>
 `
 
-func newHandler() http.Handler {
+func newHandler(clientID string) http.Handler {
 	mux := http.NewServeMux()
 	// {$} matches only "/" itself. A plain "/" would match every unknown path.
 	mux.HandleFunc("GET /{$}", handleHome)
+	mux.HandleFunc("GET /login", handleLogin(clientID))
 	return mux
 }
 

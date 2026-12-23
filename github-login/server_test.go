@@ -7,10 +7,12 @@ import (
 	"testing"
 )
 
+const testClientID = "test-client-id"
+
 func get(t *testing.T, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	newHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	newHandler(testClientID).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 	return rec
 }
 

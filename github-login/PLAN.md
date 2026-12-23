@@ -13,6 +13,6 @@ Database, staying signed in, deployment.
 
 ## Steps
 - [x] 1. Home page with the button. Use `GET /{$}` so unknown paths return 404.
-- [ ] 2. `/login` redirects to GitHub with `state` and PKCE.
+- [x] 2. `/login` redirects to GitHub with `state` and PKCE.
 - [ ] 3. `/callback` checks `state`, gets a token, and shows the username.
 - [ ] 4. Clear messages when sign-in fails.

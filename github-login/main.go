@@ -4,6 +4,7 @@ package main
 import (
 	"log"
 	"net/http"
+	"os"
 	"time"
 )
 
@@ -11,9 +12,14 @@ import (
 const addr = "localhost:8080"
 
 func main() {
+	clientID := os.Getenv("GITHUB_CLIENT_ID")
+	if clientID == "" {
+		log.Fatal("GITHUB_CLIENT_ID is not set")
+	}
+
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           newHandler(),
+		Handler:           newHandler(clientID),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("listening on http://%s", addr)
