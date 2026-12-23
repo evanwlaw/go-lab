@@ -1,0 +1,40 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func get(t *testing.T, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	newHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	return rec
+}
+
+func TestHomeShowsSignInButton(t *testing.T) {
+	rec := get(t, "/")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if got, want := rec.Header().Get("Content-Type"), "text/html; charset=utf-8"; got != want {
+		t.Errorf("Content-Type = %q, want %q", got, want)
+	}
+	for _, want := range []string{
+		`<form action="/login" method="get">`,
+		`<button type="submit">Sign in with GitHub</button>`,
+	} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("body is missing %q", want)
+		}
+	}
+}
+
+func TestUnknownPathReturns404(t *testing.T) {
+	if rec := get(t, "/nope"); rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
+	}
+}
