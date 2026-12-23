@@ -9,4 +9,4 @@ This project is a small website with a "Sign in with GitHub" button. It is writt
 - **Why it mattered:** Someone could remove the timeout unnoticed, leaving users stuck.
 - **How it was caught:** A separate AI reviewer read the tests.
 - **The fix:** The fake now sends a valid reply, so without a timeout, the test fails.
-- **What I do differently now:** After the AI writes a test, I have it delete the code being tested and run the test again. If the test still passes, it's useless.
+- **What I do differently now:** A separate AI now reviews every step, including the tests, before I see it.
